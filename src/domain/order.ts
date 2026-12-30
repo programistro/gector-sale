@@ -1,13 +1,6 @@
-import type { OrderItem } from './types';
+import type { OrderItem, OrderSummary } from './types';
 
-export interface OrderSummary {
-  matchedCount: number;
-  pendingCount: number;
-  totalCount: number;
-  totalKopecks: number;
-  allMatched: boolean;
-  noneMatched: boolean;
-}
+export type { OrderSummary } from './types';
 
 export function getLineTotal(item: OrderItem): number | null {
   if (item.lineTotalKopecks !== null) return item.lineTotalKopecks;

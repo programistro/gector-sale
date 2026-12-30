@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import StatusStepper from '@/components/StatusStepper.vue';
@@ -8,28 +8,27 @@ import ActionPanel from '@/components/ActionPanel.vue';
 import OrderSummary from '@/components/OrderSummary.vue';
 import OrderItems from '@/components/OrderItems.vue';
 import BuyerDetails from '@/components/BuyerDetails.vue';
-import {
-  DEFAULT_SCENARIO_ID,
-  getScenario,
-  isScenarioId,
-  nextScenarioAfterAction,
-  order,
-} from '@/domain/scenarios';
-import type { ScenarioId } from '@/domain/types';
+import { apiErrorReason, confirmOrder, getOrder, payOrder } from '@/api/client';
+import { DEFAULT_SCENARIO_ID, isScenarioId, toScenario } from '@/domain/scenarios';
+import type { BuyerAction, OrderView, ScenarioId } from '@/domain/types';
+import { currentOrderNumber } from '@/state/orderMeta';
 
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
 
-const scenarioId = computed<ScenarioId>(() => {
+const publicId = computed<ScenarioId>(() => {
   const raw = route.query.state;
   return isScenarioId(raw) ? raw : DEFAULT_SCENARIO_ID;
 });
 
-const scenario = computed(() => getScenario(scenarioId.value));
+const token = computed<string | undefined>(() => {
+  const raw = route.query.token;
+  return typeof raw === 'string' && raw.length > 0 ? raw : undefined;
+});
 
 watch(
-  scenarioId,
+  publicId,
   (id) => {
     if (route.query.state !== id) {
       router.replace({ path: '/order', query: { ...route.query, state: id } }).catch(() => {});
@@ -38,10 +37,65 @@ watch(
   { immediate: true },
 );
 
-function advanceScenario() {
-  const next = nextScenarioAfterAction(scenario.value);
-  if (!next) return;
-  router.replace({ path: '/order', query: { ...route.query, state: next } }).catch(() => {});
+const orderView = ref<OrderView | null>(null);
+const loading = ref(true);
+const errorKey = ref<string | null>(null);
+const busyAction = ref<BuyerAction | null>(null);
+const actionErrorKey = ref<string | null>(null);
+let requestSerial = 0;
+
+const scenario = computed(() =>
+  orderView.value ? toScenario(orderView.value, token.value) : null,
+);
+
+async function loadOrder() {
+  const serial = ++requestSerial;
+  loading.value = true;
+  errorKey.value = null;
+  actionErrorKey.value = null;
+
+  try {
+    const view = await getOrder(publicId.value, token.value);
+    if (serial !== requestSerial) return;
+    orderView.value = view;
+    currentOrderNumber.value = view.orderNumber;
+  } catch (error) {
+    if (serial !== requestSerial) return;
+    orderView.value = null;
+    errorKey.value = apiErrorReason(error);
+  } finally {
+    if (serial === requestSerial) loading.value = false;
+  }
+}
+
+watch(
+  [publicId, token],
+  () => {
+    orderView.value = null;
+    void loadOrder();
+  },
+  { immediate: true },
+);
+
+async function performAction(action: 'confirm' | 'pay') {
+  const current = orderView.value;
+  if (!current || busyAction.value !== null) return;
+
+  busyAction.value = action;
+  actionErrorKey.value = null;
+
+  try {
+    const updated =
+      action === 'confirm'
+        ? await confirmOrder(current.publicId, token.value)
+        : await payOrder(current.publicId, token.value);
+    orderView.value = updated;
+    currentOrderNumber.value = updated.orderNumber;
+  } catch (error) {
+    actionErrorKey.value = apiErrorReason(error);
+  } finally {
+    busyAction.value = null;
+  }
 }
 </script>
 
@@ -61,46 +115,78 @@ function advanceScenario() {
           </svg>
           {{ t('common.toScenarios') }}
         </RouterLink>
-        <span class="demo-pill">
+        <span v-if="scenario" class="demo-pill">
           {{ t('order.demoScenario', { name: t(`scenarios.${scenario.id}.name`) }) }}
         </span>
       </div>
 
-      <section class="status-hero">
-        <div class="status-hero__head">
-          <div class="status-hero__copy">
-            <p class="eyebrow eyebrow--light">
-              {{ t('order.eyebrow', { number: order.number }) }}
-            </p>
-            <h1>{{ t(`order.hero.${scenario.id}.title`) }}</h1>
-            <p class="status-hero__lead">
-              {{ t(`order.hero.${scenario.id}.lead`, { number: order.number }) }}
-            </p>
-          </div>
-
-          <div class="status-hero__payment">
-            <p class="status-hero__label">{{ t('order.paymentLabel') }}</p>
-            <PaymentBadge :payment="scenario.payment" />
-            <p class="status-hero__training">
-              {{ t('common.training') }} · {{ t('common.notForPayment') }}
-            </p>
-          </div>
-        </div>
-
-        <StatusStepper :step="scenario.step" :confirmed="scenario.confirmed" />
-      </section>
-
-      <ActionPanel :scenario="scenario" @confirm="advanceScenario" @pay="advanceScenario" />
-
-      <div class="order-layout">
-        <OrderSummary :scenario="scenario" class="order-layout__aside" />
-        <div class="order-layout__main">
-          <OrderItems :items="scenario.items" />
-          <BuyerDetails :payer="order.payer" />
-        </div>
+      <div v-if="loading" class="state-panel" role="status" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <h2>{{ t('common.loading') }}</h2>
+        <p>{{ t('order.loadingHint') }}</p>
       </div>
 
-      <p class="order-disclaimer">{{ t('order.footer.disclaimer') }}</p>
+      <div v-else-if="errorKey" class="state-panel state-panel--error" role="alert">
+        <span class="state-panel__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+            <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7" />
+            <path d="M12 7.6v5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+            <circle cx="12" cy="16.1" r="1" fill="currentColor" />
+          </svg>
+        </span>
+        <h2>{{ t('errors.loadTitle') }}</h2>
+        <p>{{ t(`errors.${errorKey}`) }}</p>
+        <button type="button" class="btn btn--secondary" @click="loadOrder">
+          {{ t('common.retry') }}
+        </button>
+      </div>
+
+      <template v-else-if="scenario">
+        <section class="status-hero">
+          <div class="status-hero__head">
+            <div class="status-hero__copy">
+              <p class="eyebrow eyebrow--light">
+                {{ t('order.eyebrow', { number: scenario.orderNumber }) }}
+              </p>
+              <h1>{{ t(`order.hero.${scenario.id}.title`) }}</h1>
+              <p class="status-hero__lead">
+                {{ t(`order.hero.${scenario.id}.lead`, { number: scenario.orderNumber }) }}
+              </p>
+            </div>
+
+            <div class="status-hero__payment">
+              <p class="status-hero__label">{{ t('order.paymentLabel') }}</p>
+              <PaymentBadge :payment="scenario.payment" />
+              <p class="status-hero__training">
+                {{ t('common.training') }} · {{ t('common.notForPayment') }}
+              </p>
+            </div>
+          </div>
+
+          <StatusStepper :step="scenario.step" :confirmed="scenario.confirmed" />
+        </section>
+
+        <ActionPanel
+          :scenario="scenario"
+          :busy="busyAction !== null"
+          @confirm="performAction('confirm')"
+          @pay="performAction('pay')"
+        />
+
+        <p v-if="actionErrorKey" class="inline-error" role="alert">
+          {{ t(`errors.${actionErrorKey}`) }}
+        </p>
+
+        <div class="order-layout">
+          <OrderSummary :scenario="scenario" class="order-layout__aside" />
+          <div class="order-layout__main">
+            <OrderItems :items="scenario.items" />
+            <BuyerDetails :payer="scenario.payer" />
+          </div>
+        </div>
+
+        <p class="order-disclaimer">{{ t('order.footer.disclaimer') }}</p>
+      </template>
     </div>
   </main>
 </template>

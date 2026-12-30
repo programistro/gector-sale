@@ -8,14 +8,6 @@ export interface Payer {
   note: string;
 }
 
-export interface InvoiceMeta {
-  number: string;
-  filename: string;
-  url: string;
-  isTraining: boolean;
-  note: string;
-}
-
 export type ItemStatus = 'matched' | 'pending';
 
 export interface OrderItem {
@@ -29,19 +21,6 @@ export interface OrderItem {
   lineTotalKopecks: number | null;
   shippingEta: string | null;
   status: ItemStatus;
-}
-
-export interface OrderData {
-  number: string;
-  paymentStatus: 'unpaid' | 'paid';
-  processedCount: number;
-  totalCount: number;
-  currency: string;
-  totalKopecks: number;
-  payer: Payer;
-  invoice: InvoiceMeta;
-  items: OrderItem[];
-  processingNote: string;
 }
 
 /** Этапы обработки заявки — то, что видит покупатель в трекере. */
@@ -60,21 +39,75 @@ export type ScenarioId =
 
 export type BuyerAction = 'none' | 'confirm' | 'pay';
 
-export interface ScenarioInvoice {
-  url: string;
+export interface OrderSummary {
+  matchedCount: number;
+  pendingCount: number;
+  totalCount: number;
+  totalKopecks: number;
+  allMatched: boolean;
+  noneMatched: boolean;
+}
+
+export interface Invoice {
+  number: string;
   downloadName: string;
+  url: string;
   scope: 'partial' | 'full';
   paid: boolean;
   includedCount: number;
+  totalKopecks?: number;
+  version?: number;
+  issuedAt?: string;
 }
 
+/** Ответ API GET /api/orders/{publicId}. */
+export interface OrderView {
+  publicId: string;
+  orderNumber: string;
+  scenarioId: ScenarioId;
+  step: StepId;
+  paymentStatus: PaymentState;
+  confirmed: boolean;
+  action: BuyerAction;
+  items: OrderItem[];
+  summary: OrderSummary;
+  payer: Payer;
+  invoice: Invoice | null;
+  updatedAt: string;
+  version: number;
+}
+
+/** Элемент ответа GET /api/demo/scenarios. */
+export interface DemoScenarioSummary {
+  key: string;
+  publicId: string;
+  orderNumber: string;
+  scenarioId: ScenarioId;
+  step: StepId;
+  paymentStatus: PaymentState;
+  confirmed: boolean;
+  action: BuyerAction;
+  matchedCount: number;
+  pendingCount: number;
+  totalCount: number;
+  totalKopecks: number;
+  allMatched: boolean;
+  noneMatched: boolean;
+}
+
+/** View-модель экрана заявки, собранная из ответа API. */
 export interface Scenario {
   id: ScenarioId;
+  publicId: string;
+  orderNumber: string;
   step: StepId;
   payment: PaymentState;
   items: OrderItem[];
-  invoice: ScenarioInvoice | null;
+  invoice: Invoice | null;
   action: BuyerAction;
   /** Предложение подтверждено покупателем, но ещё не оплачено. */
   confirmed: boolean;
+  payer: Payer;
+  updatedAt: string;
+  version: number;
 }

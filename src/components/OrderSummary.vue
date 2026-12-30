@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n';
 import type { Scenario } from '@/domain/types';
 import { formatMoney, summarizeItems } from '@/domain/order';
 import { compressIds, withBase } from '@/domain/display';
-import { order } from '@/domain/scenarios';
 
 const props = defineProps<{ scenario: Scenario }>();
 const { t, locale } = useI18n();
@@ -149,7 +148,7 @@ const invoiceNote = computed(() => {
 
     <div class="summary-invoice">
       <template v-if="invoice">
-        <p class="invoice-title">{{ t('order.summary.invoiceTitle', { number: order.invoice.number }) }}</p>
+        <p class="invoice-title">{{ t('order.summary.invoiceTitle', { number: invoice.number }) }}</p>
         <p class="invoice-note">{{ invoiceNote }}</p>
         <a
           class="btn btn--primary btn--block invoice-download"

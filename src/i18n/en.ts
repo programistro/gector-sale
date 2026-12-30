@@ -20,6 +20,16 @@ export default {
     demo: 'Demo',
     current: 'Now',
     awaitingPayment: 'Awaiting payment',
+    loading: 'Loading data…',
+    retry: 'Retry',
+  },
+  errors: {
+    loadTitle: 'Could not load data',
+    network: 'The server is unavailable. Check your connection and try again.',
+    notFound: 'Order not found. Check the link or reset the demo scenarios.',
+    access: 'Access to this order is denied. A closed order requires an access token.',
+    conflict: 'The order state has already changed. Reload the page and try again.',
+    generic: 'Something went wrong. Please try again.',
   },
   statuses: {
     received: 'Order received',
@@ -42,12 +52,20 @@ export default {
       status: 'Matching items',
       progress: '{matched} of {total} items matched',
       totalLabel: 'Total for matched items',
-      invoice: 'Invoice DEMO-853933 · 9 items',
+      invoice: 'Invoice {number} · {count} items',
+      invoiceNone: 'Invoice not issued yet',
       disclaimer: 'Training data · not for real payments',
     },
     scenariosTitle: 'Processing scenarios',
     scenariosLead:
-      'Six states of the prototype, from order receipt to shipment. Inside the “Offer ready” scenario you can confirm the offer and pay the invoice — the interface moves to the next states.',
+      'Six states of the prototype, from order receipt to shipment. Confirmation and training payment are saved on the server, and the reset button returns all scenarios to their initial states.',
+    live: 'Live API and PostgreSQL data · demo is open without sign-in',
+    reset: 'Reset demo',
+    resetting: 'Resetting…',
+    resetDone: 'Demo reset complete',
+    resetHint:
+      'Reset restores all six demo orders to their initial states and removes demo payments and idempotency records.',
+    loadingHint: 'Fetching scenarios from the API…',
     actionRequired: 'Action required',
     noAction: 'No buyer action needed',
     positionsCount: 'Items: {matched} of {total}',
@@ -102,6 +120,7 @@ export default {
     eyebrow: 'Order # {number}',
     demoScenario: 'Demo scenario: {name}',
     changeScenario: 'Change scenario',
+    loadingHint: 'Loading the order state from the API…',
     paymentLabel: 'Invoice payment',
     hero: {
       received: {
@@ -143,10 +162,11 @@ export default {
       pay: {
         eyebrow: 'Payment is the last step',
         title: 'Pay the invoice to send the order for shipment',
-        text: 'The offer is confirmed. In this prototype payment is simulated — no real money is charged.',
+        text: 'The offer is confirmed. Payment is for training only — no real money is charged; the server records the payment and sends the order for shipment.',
         button: 'Pay invoice (training)',
-        note: 'This is a prototype: payment is simulated and only changes the state in your browser.',
+        note: 'Training payment: the state is saved on the server in the demo database and can be restored with “Reset demo”.',
       },
+      processing: 'Processing…',
       none: {
         title: 'No action is required from you',
         received: 'We will start matching items shortly and show the result on this page.',
@@ -218,7 +238,7 @@ export default {
     },
     footer: {
       disclaimer:
-        'Gector Sale buyer cabinet prototype. All details and documents are for training only; the invoice is not intended for payment.',
+        'Gector Sale training buyer cabinet. All details and documents are fictional; the invoice is not intended for real payment. Demo data is stored in PostgreSQL and can be reset from the showcase.',
     },
   },
   eta: {

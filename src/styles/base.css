@@ -166,6 +166,101 @@ svg {
   transform: translateY(0);
 }
 
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.68;
+  transform: none;
+  box-shadow: none;
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.75s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.state-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 260px;
+  padding: 34px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface-strong);
+  box-shadow: var(--shadow-card);
+  text-align: center;
+}
+
+.state-panel--compact {
+  min-height: 180px;
+}
+
+.state-panel--error {
+  border-color: #eccbc4;
+  background: #fdf7f5;
+}
+
+.state-panel__icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.state-panel--error .state-panel__icon {
+  background: #f7e3de;
+  color: var(--danger);
+}
+
+.state-panel > .spinner {
+  color: var(--brand);
+}
+
+.state-panel h2 {
+  font-size: 1.12rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.state-panel p {
+  max-width: 52ch;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.state-panel .btn {
+  margin-top: 6px;
+}
+
+.inline-error {
+  margin-top: 12px;
+  padding: 11px 14px;
+  border: 1px solid #eccbc4;
+  border-radius: 12px;
+  background: #fdf7f5;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--danger);
+}
+
 .btn--primary {
   background: var(--brand);
   color: var(--cream);

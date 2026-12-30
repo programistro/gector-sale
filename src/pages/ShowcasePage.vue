@@ -1,32 +1,61 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PaymentBadge from '@/components/PaymentBadge.vue';
-import { DEFAULT_SCENARIO_ID, STEP_ORDER, listScenarios, order } from '@/domain/scenarios';
-import { formatMoney, summarizeItems } from '@/domain/order';
+import { DEFAULT_SCENARIO_ID, STEP_ORDER } from '@/domain/scenarios';
+import { formatMoney } from '@/domain/order';
 import { pad2 } from '@/domain/display';
-import type { Scenario } from '@/domain/types';
+import { apiErrorReason, getDemoScenarios, resetDemo } from '@/api/client';
+import type { DemoScenarioSummary } from '@/domain/types';
+import { currentOrderNumber } from '@/state/orderMeta';
 
 const { t, locale } = useI18n();
 const currentLocale = computed<'ru' | 'en'>(() => (locale.value === 'en' ? 'en' : 'ru'));
 
+const scenarios = ref<DemoScenarioSummary[] | null>(null);
+const loading = ref(true);
+const errorKey = ref<string | null>(null);
+const resetting = ref(false);
+const resetErrorKey = ref<string | null>(null);
+const resetDone = ref(false);
+
+const orderNumber = computed(() => scenarios.value?.[0]?.orderNumber ?? '');
+
 const cards = computed(() =>
-  listScenarios().map((scenario, index) => ({
-    scenario,
-    summary: summarizeItems(scenario.items),
-    index,
-  })),
+  (scenarios.value ?? []).map((scenario, index) => ({ scenario, index })),
 );
 
-const previewScenario = computed(
-  () => listScenarios().find((scenario) => scenario.id === DEFAULT_SCENARIO_ID)!,
-);
-const previewSummary = computed(() => summarizeItems(previewScenario.value.items));
+const previewScenario = computed(() => {
+  const list = scenarios.value ?? [];
+  return list.find((scenario) => scenario.key === DEFAULT_SCENARIO_ID) ?? list[0] ?? null;
+});
+
 const previewPercent = computed(() => {
-  if (previewSummary.value.totalCount === 0) return 0;
-  return Math.round(
-    (previewSummary.value.matchedCount / previewSummary.value.totalCount) * 100,
-  );
+  const preview = previewScenario.value;
+  if (!preview || preview.totalCount === 0) return 0;
+  return Math.round((preview.matchedCount / preview.totalCount) * 100);
+});
+
+const previewStatus = computed(() =>
+  previewScenario.value
+    ? t(`scenarios.${previewScenario.value.scenarioId}.name`)
+    : t('common.loading'),
+);
+
+const previewTotal = computed(() => {
+  const preview = previewScenario.value;
+  if (!preview || preview.noneMatched) return '—';
+  return formatMoney(preview.totalKopecks, currentLocale.value);
+});
+
+const previewInvoice = computed(() => {
+  const preview = previewScenario.value;
+  if (!preview) return t('common.loading');
+  if (preview.paymentStatus === 'not_issued') return t('showcase.preview.invoiceNone');
+  return t('showcase.preview.invoice', {
+    number: `DEMO-${preview.orderNumber}`,
+    count: preview.matchedCount,
+  });
 });
 
 const paymentLines = computed(() => [
@@ -35,11 +64,47 @@ const paymentLines = computed(() => [
   { tone: 'ok', text: t('showcase.howPayment3') },
 ]);
 
-function actionChipClass(scenario: Scenario): string {
+function applyScenarios(list: DemoScenarioSummary[]) {
+  scenarios.value = list;
+  if (list[0]) currentOrderNumber.value = list[0].orderNumber;
+}
+
+async function loadScenarios() {
+  loading.value = true;
+  errorKey.value = null;
+  try {
+    applyScenarios(await getDemoScenarios());
+  } catch (error) {
+    errorKey.value = apiErrorReason(error);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function handleReset() {
+  if (resetting.value) return;
+  resetting.value = true;
+  resetErrorKey.value = null;
+  resetDone.value = false;
+  try {
+    applyScenarios(await resetDemo());
+    resetDone.value = true;
+  } catch (error) {
+    resetErrorKey.value = apiErrorReason(error);
+  } finally {
+    resetting.value = false;
+  }
+}
+
+function actionChipClass(scenario: DemoScenarioSummary): string {
   if (scenario.action !== 'none') return 'chip--warn';
-  if (scenario.payment === 'paid') return 'chip--ok';
+  if (scenario.paymentStatus === 'paid') return 'chip--ok';
   return 'chip--neutral';
 }
+
+onMounted(() => {
+  void loadScenarios();
+});
 </script>
 
 <template>
@@ -47,7 +112,7 @@ function actionChipClass(scenario: Scenario): string {
     <div class="container">
       <section class="showcase-hero">
         <div class="showcase-hero__copy">
-          <p class="eyebrow">{{ t('showcase.eyebrow', { number: order.number }) }}</p>
+          <p class="eyebrow">{{ t('showcase.eyebrow', { number: orderNumber || '…' }) }}</p>
           <h1>{{ t('showcase.title') }}</h1>
           <p class="showcase-hero__lead">{{ t('showcase.lead') }}</p>
           <div class="showcase-hero__actions">
@@ -75,26 +140,26 @@ function actionChipClass(scenario: Scenario): string {
         <aside class="hero-preview" :aria-label="t('showcase.preview.statusLabel')">
           <div class="hero-preview__top">
             <span class="hero-preview__brand">{{ t('brand.name') }}</span>
-            <span class="hero-preview__num">№ {{ order.number }}</span>
+            <span class="hero-preview__num">№ {{ orderNumber || '…' }}</span>
           </div>
           <p class="hero-preview__label">{{ t('showcase.preview.statusLabel') }}</p>
-          <p class="hero-preview__status">{{ t('showcase.preview.status') }}</p>
+          <p class="hero-preview__status">{{ previewStatus }}</p>
           <div class="hero-preview__track" aria-hidden="true">
             <span :style="{ width: `${previewPercent}%` }"></span>
           </div>
           <p class="hero-preview__progress">
             {{
-              t('showcase.preview.progress', {
-                matched: previewSummary.matchedCount,
-                total: previewSummary.totalCount,
-              })
+              previewScenario
+                ? t('showcase.preview.progress', {
+                    matched: previewScenario.matchedCount,
+                    total: previewScenario.totalCount,
+                  })
+                : t('common.loading')
             }}
           </p>
           <div class="hero-preview__total">
             <p class="hero-preview__label">{{ t('showcase.preview.totalLabel') }}</p>
-            <p class="hero-preview__amount">
-              {{ formatMoney(previewSummary.totalKopecks, currentLocale) }}
-            </p>
+            <p class="hero-preview__amount">{{ previewTotal }}</p>
           </div>
           <div class="hero-preview__invoice">
             <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
@@ -111,7 +176,7 @@ function actionChipClass(scenario: Scenario): string {
                 stroke-linecap="round"
               />
             </svg>
-            <span>{{ t('showcase.preview.invoice') }}</span>
+            <span>{{ previewInvoice }}</span>
             <span class="hero-preview__pdf">PDF</span>
           </div>
           <p class="hero-preview__disclaimer">{{ t('showcase.preview.disclaimer') }}</p>
@@ -127,44 +192,91 @@ function actionChipClass(scenario: Scenario): string {
           <p class="section-lead">{{ t('showcase.scenariosLead') }}</p>
         </div>
 
-        <div class="scenario-grid">
+        <div class="demo-controls">
+          <p class="demo-controls__status">
+            <span class="demo-controls__dot" aria-hidden="true"></span>
+            {{ t('showcase.live') }}
+          </p>
+          <div class="demo-controls__actions">
+            <span v-if="resetDone" class="demo-controls__done" role="status">
+              {{ t('showcase.resetDone') }}
+            </span>
+            <button
+              type="button"
+              class="btn btn--secondary demo-controls__btn"
+              :disabled="resetting || loading"
+              :aria-busy="resetting ? 'true' : undefined"
+              @click="handleReset"
+            >
+              <span v-if="resetting" class="spinner" aria-hidden="true"></span>
+              {{ resetting ? t('showcase.resetting') : t('showcase.reset') }}
+            </button>
+          </div>
+        </div>
+        <p class="demo-controls__hint">{{ t('showcase.resetHint') }}</p>
+        <p v-if="resetErrorKey" class="inline-error" role="alert">
+          {{ t(`errors.${resetErrorKey}`) }}
+        </p>
+
+        <div v-if="loading" class="state-panel state-panel--compact" role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <h2>{{ t('common.loading') }}</h2>
+          <p>{{ t('showcase.loadingHint') }}</p>
+        </div>
+
+        <div v-else-if="errorKey" class="state-panel state-panel--compact state-panel--error" role="alert">
+          <span class="state-panel__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+              <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7" />
+              <path d="M12 7.6v5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+              <circle cx="12" cy="16.1" r="1" fill="currentColor" />
+            </svg>
+          </span>
+          <h2>{{ t('errors.loadTitle') }}</h2>
+          <p>{{ t(`errors.${errorKey}`) }}</p>
+          <button type="button" class="btn btn--secondary" @click="loadScenarios">
+            {{ t('common.retry') }}
+          </button>
+        </div>
+
+        <div v-else class="scenario-grid">
           <RouterLink
             v-for="card in cards"
-            :key="card.scenario.id"
-            :to="{ path: '/order', query: { state: card.scenario.id } }"
+            :key="card.scenario.publicId"
+            :to="{ path: '/order', query: { state: card.scenario.publicId } }"
             class="scenario-card"
             :class="{
               'scenario-card--action': card.scenario.action !== 'none',
-              'scenario-card--paid': card.scenario.payment === 'paid',
+              'scenario-card--paid': card.scenario.paymentStatus === 'paid',
             }"
           >
             <div class="scenario-card__top">
               <span class="scenario-card__num">{{ pad2(card.index + 1) }}</span>
               <span class="chip" :class="actionChipClass(card.scenario)">
-                {{ t(`scenarios.${card.scenario.id}.action`) }}
+                {{ t(`scenarios.${card.scenario.scenarioId}.action`) }}
               </span>
             </div>
             <h3 class="scenario-card__title">
-              {{ t(`scenarios.${card.scenario.id}.name`) }}
+              {{ t(`scenarios.${card.scenario.scenarioId}.name`) }}
             </h3>
             <p class="scenario-card__desc">
-              {{ t(`scenarios.${card.scenario.id}.summary`) }}
+              {{ t(`scenarios.${card.scenario.scenarioId}.summary`) }}
             </p>
             <div class="scenario-card__meta">
               <span>
                 {{
                   t('showcase.positionsCount', {
-                    matched: card.summary.matchedCount,
-                    total: card.summary.totalCount,
+                    matched: card.scenario.matchedCount,
+                    total: card.scenario.totalCount,
                   })
                 }}
               </span>
-              <span v-if="!card.summary.noneMatched" class="mono scenario-card__amount">
-                {{ formatMoney(card.summary.totalKopecks, currentLocale) }}
+              <span v-if="!card.scenario.noneMatched" class="mono scenario-card__amount">
+                {{ formatMoney(card.scenario.totalKopecks, currentLocale) }}
               </span>
             </div>
             <div class="scenario-card__footer">
-              <PaymentBadge :payment="card.scenario.payment" />
+              <PaymentBadge :payment="card.scenario.paymentStatus" />
               <span class="scenario-card__open">
                 {{ t('common.openScenario') }}
                 <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
@@ -429,10 +541,93 @@ function actionChipClass(scenario: Scenario): string {
   color: var(--muted);
 }
 
+.demo-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.58);
+}
+
+.demo-controls__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.82rem;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.demo-controls__dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: #2f8b6b;
+  box-shadow: 0 0 0 4px rgba(47, 139, 107, 0.14);
+}
+
+.demo-controls__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+}
+
+.demo-controls__done {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ok);
+}
+
+.demo-controls__btn {
+  min-height: 38px;
+  padding: 7px 14px;
+  font-size: 0.82rem;
+}
+
+.demo-controls__hint {
+  margin-top: 8px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.demo-controls + .state-panel,
+.demo-controls + .inline-error + .state-panel,
+.demo-controls + .state-panel + .scenario-grid {
+  margin-top: 16px;
+}
+
+.demo-controls + .inline-error,
+.demo-controls + .inline-error + .state-panel {
+  margin-top: 10px;
+}
+
+.demo-controls + .demo-controls__hint + .state-panel,
+.demo-controls + .demo-controls__hint + .inline-error + .state-panel {
+  margin-top: 16px;
+}
+
+.demo-controls__hint + .state-panel,
+.demo-controls__hint + .inline-error + .state-panel {
+  margin-top: 16px;
+}
+
+.demo-controls__hint + .scenario-grid {
+  margin-top: 16px;
+}
+
 .scenario-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px;
+  margin-top: 18px;
 }
 
 .scenario-card {

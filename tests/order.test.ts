@@ -1,30 +1,79 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PDFDocument } from 'pdf-lib';
 import {
   DEFAULT_SCENARIO_ID,
-  MOCK_TENTH_ITEM,
   SCENARIO_IDS,
   STEP_ORDER,
-  getScenario,
   isScenarioId,
-  listScenarios,
-  nextScenarioAfterAction,
-  order,
+  stepIndexOf,
+  toScenario,
 } from '../src/domain/scenarios';
-import { formatMoney, getLineTotal, summarizeItems } from '../src/domain/order';
+import { formatAmount, formatMoney, getLineTotal, summarizeItems } from '../src/domain/order';
 import { compressIds } from '../src/domain/display';
+import { ApiError, apiErrorReason } from '../src/api/client';
+import type { OrderItem, OrderView, Payer } from '../src/domain/types';
 
-const publicDir = path.resolve(__dirname, '../public');
+interface SourceOrder {
+  number: string;
+  totalKopecks: number;
+  payer: Payer;
+  items: OrderItem[];
+}
+
+const sourceOrder = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, '../order.json'), 'utf8'),
+) as SourceOrder;
+
+const mockTenthItem: OrderItem = {
+  id: 10,
+  clientName: 'Тройник DN160/110 45°',
+  supplierName: 'Тройник ПВХ для наружной канализации DN160/110, 45°',
+  supplierSku: 'DEMO-010',
+  quantity: 4,
+  unit: 'шт.',
+  unitPriceKopecks: 114500,
+  lineTotalKopecks: 458000,
+  shippingEta: '3-5 рабочих дней после оплаты',
+  status: 'matched',
+};
+
+function buildOrderView(overrides: Partial<OrderView> = {}): OrderView {
+  return {
+    publicId: 'offer',
+    orderNumber: sourceOrder.number,
+    scenarioId: 'offer',
+    step: 'offer',
+    paymentStatus: 'unpaid',
+    confirmed: false,
+    action: 'confirm',
+    items: sourceOrder.items,
+    summary: summarizeItems(sourceOrder.items),
+    payer: sourceOrder.payer,
+    invoice: {
+      number: 'DEMO-853933',
+      downloadName: 'Gector-Sale-schet-DEMO-853933.pdf',
+      url: '/api/orders/offer/invoice?v=1',
+      scope: 'partial',
+      paid: false,
+      includedCount: 9,
+      totalKopecks: 13_178_600,
+      version: 1,
+      issuedAt: '2026-01-01T00:00:00Z',
+    },
+    updatedAt: '2026-01-01T00:00:00Z',
+    version: 1,
+    ...overrides,
+  };
+}
 
 describe('Исходные данные заявки', () => {
   it('содержит 10 позиций: 9 подобраны и 1 ожидает подбора', () => {
-    expect(order.number).toBe('853933');
-    expect(order.items).toHaveLength(10);
-    expect(order.items.filter((item) => item.status === 'matched')).toHaveLength(9);
-    expect(order.items.filter((item) => item.status === 'pending')).toHaveLength(1);
-    expect(order.items[9]).toMatchObject({
+    expect(sourceOrder.number).toBe('853933');
+    expect(sourceOrder.items).toHaveLength(10);
+    expect(sourceOrder.items.filter((item) => item.status === 'matched')).toHaveLength(9);
+    expect(sourceOrder.items.filter((item) => item.status === 'pending')).toHaveLength(1);
+    expect(sourceOrder.items[9]).toMatchObject({
       id: 10,
       clientName: 'Тройник DN160/110 45°',
       quantity: 4,
@@ -36,16 +85,16 @@ describe('Исходные данные заявки', () => {
   });
 
   it('считает итог по 9 оценённым позициям — 131 786 ₽', () => {
-    const summary = summarizeItems(order.items);
+    const summary = summarizeItems(sourceOrder.items);
     expect(summary.matchedCount).toBe(9);
     expect(summary.pendingCount).toBe(1);
     expect(summary.totalKopecks).toBe(13_178_600);
-    expect(order.totalKopecks).toBe(13_178_600);
+    expect(sourceOrder.totalKopecks).toBe(13_178_600);
     expect(summary.allMatched).toBe(false);
   });
 
   it('сумма каждой подобранной строки равна количеству × цене', () => {
-    for (const item of order.items.filter((entry) => entry.status === 'matched')) {
+    for (const item of sourceOrder.items.filter((entry) => entry.status === 'matched')) {
       expect(item.unitPriceKopecks).not.toBeNull();
       expect(getLineTotal(item)).toBe(item.quantity * (item.unitPriceKopecks ?? 0));
       expect(item.lineTotalKopecks).toBe(item.quantity * (item.unitPriceKopecks ?? 0));
@@ -53,133 +102,113 @@ describe('Исходные данные заявки', () => {
   });
 
   it('итог не включает ожидающую позицию как нулевую стоимость', () => {
-    const summary = summarizeItems(order.items);
+    const summary = summarizeItems(sourceOrder.items);
     expect(summary.totalKopecks).not.toBe(0);
     expect(summary.totalKopecks).toBe(
-      order.items
+      sourceOrder.items
         .filter((item) => item.status === 'matched')
         .reduce((sum, item) => sum + (item.lineTotalKopecks ?? 0), 0),
     );
+  });
+
+  it('полный сценарий с демо-позицией 10 даёт 136 366 ₽', () => {
+    const fullItems = sourceOrder.items.map((item) =>
+      item.id === mockTenthItem.id ? mockTenthItem : item,
+    );
+    const summary = summarizeItems(fullItems);
+    expect(summary.matchedCount).toBe(10);
+    expect(summary.pendingCount).toBe(0);
+    expect(summary.allMatched).toBe(true);
+    expect(summary.totalKopecks).toBe(13_636_600);
+    expect(mockTenthItem.lineTotalKopecks).toBe(
+      mockTenthItem.quantity * (mockTenthItem.unitPriceKopecks ?? 0),
+    );
+  });
+
+  it('backend/Seed/order.json — точная копия исходного учебного order.json', () => {
+    const root = fs.readFileSync(path.resolve(__dirname, '../order.json'));
+    const seed = fs.readFileSync(path.resolve(__dirname, '../backend/Seed/order.json'));
+    expect(seed.equals(root)).toBe(true);
   });
 });
 
 describe('Сценарии и статусы', () => {
   it('содержит все сценарии и корректный порядок этапов', () => {
-    expect(listScenarios()).toHaveLength(SCENARIO_IDS.length);
+    expect(SCENARIO_IDS).toHaveLength(6);
     expect(STEP_ORDER).toEqual(['received', 'matching', 'offer', 'shipment', 'shipped']);
     expect(DEFAULT_SCENARIO_ID).toBe('matching');
     expect(isScenarioId('offer')).toBe(true);
+    expect(isScenarioId('confirmed')).toBe(true);
     expect(isScenarioId('unknown')).toBe(false);
+    expect(stepIndexOf('offer')).toBe(2);
+    expect(stepIndexOf('shipped')).toBe(4);
   });
 
-  it('сценарий по умолчанию повторяет учебные данные: 9/10 и 131 786 ₽', () => {
-    const matching = getScenario('matching');
-    const summary = summarizeItems(matching.items);
-    expect(matching.step).toBe('matching');
-    expect(matching.payment).toBe('unpaid');
-    expect(matching.action).toBe('none');
-    expect(matching.confirmed).toBe(false);
-    expect(summary.matchedCount).toBe(9);
-    expect(summary.totalKopecks).toBe(13_178_600);
-    expect(matching.invoice?.scope).toBe('partial');
-    expect(matching.invoice?.includedCount).toBe(9);
-    expect(matching.invoice?.url).toBe('/materials/invoice-demo.pdf');
-  });
+  it('преобразует ответ API в view-модель экрана', () => {
+    const view = buildOrderView({ scenarioId: 'confirmed', confirmed: true, action: 'pay' });
+    const scenario = toScenario(view);
 
-  it('«Заявка получена»: ничего не подобрано, счёт не выставлен', () => {
-    const received = getScenario('received');
-    const summary = summarizeItems(received.items);
-    expect(received.step).toBe('received');
-    expect(received.payment).toBe('not_issued');
-    expect(received.invoice).toBeNull();
-    expect(received.action).toBe('none');
-    expect(summary.matchedCount).toBe(0);
-    expect(summary.pendingCount).toBe(10);
-    expect(summary.totalKopecks).toBe(0);
-    expect(summary.noneMatched).toBe(true);
-  });
-
-  it('«Предложение готово»: 10/10, мок позиции 10 и итог 136 366 ₽', () => {
-    const offer = getScenario('offer');
-    const summary = summarizeItems(offer.items);
-    expect(offer.step).toBe('offer');
-    expect(offer.payment).toBe('unpaid');
-    expect(offer.action).toBe('confirm');
-    expect(summary.matchedCount).toBe(10);
-    expect(summary.pendingCount).toBe(0);
-    expect(summary.allMatched).toBe(true);
-    expect(summary.totalKopecks).toBe(13_636_600);
-    expect(offer.items[9]).toEqual(MOCK_TENTH_ITEM);
-    expect(MOCK_TENTH_ITEM.lineTotalKopecks).toBe(
-      MOCK_TENTH_ITEM.quantity * (MOCK_TENTH_ITEM.unitPriceKopecks ?? 0),
-    );
-    expect(offer.invoice).toMatchObject({
-      scope: 'full',
-      paid: false,
-      includedCount: 10,
-      url: '/materials/invoice-demo-10.pdf',
+    expect(scenario).toMatchObject({
+      id: 'confirmed',
+      publicId: 'offer',
+      orderNumber: '853933',
+      step: 'offer',
+      payment: 'unpaid',
+      action: 'pay',
+      confirmed: true,
+      version: 1,
     });
+    expect(scenario.items).toHaveLength(10);
+    expect(scenario.payer.name).toBe('ООО Учебный покупатель');
+    expect(scenario.invoice?.number).toBe('DEMO-853933');
+    expect(scenario.invoice?.url).toBe('/api/orders/offer/invoice?v=1');
   });
 
-  it('подтверждение и оплата ведут по цепочке статусов', () => {
-    expect(nextScenarioAfterAction(getScenario('received'))).toBeNull();
-    expect(nextScenarioAfterAction(getScenario('matching'))).toBeNull();
-    expect(nextScenarioAfterAction(getScenario('offer'))).toBe('confirmed');
-    expect(nextScenarioAfterAction(getScenario('confirmed'))).toBe('shipment');
-    expect(nextScenarioAfterAction(getScenario('shipment'))).toBeNull();
-    expect(nextScenarioAfterAction(getScenario('shipped'))).toBeNull();
+  it('добавляет токен доступа к ссылке на счёт только когда он задан', () => {
+    const view = buildOrderView({ invoice: { ...buildOrderView().invoice!, url: '/api/orders/private/invoice?v=2' } });
 
-    const confirmed = getScenario('confirmed');
-    expect(confirmed.step).toBe('offer');
-    expect(confirmed.payment).toBe('unpaid');
-    expect(confirmed.action).toBe('pay');
-    expect(confirmed.confirmed).toBe(true);
-    expect(summarizeItems(confirmed.items).totalKopecks).toBe(13_636_600);
+    expect(toScenario(view).invoice?.url).toBe('/api/orders/private/invoice?v=2');
+    expect(toScenario(view, 'secret token').invoice?.url).toBe(
+      '/api/orders/private/invoice?v=2&token=secret%20token',
+    );
   });
 
-  it('оплаченные сценарии показывают оплату отдельно от обработки', () => {
-    for (const id of ['shipment', 'shipped'] as const) {
-      const scenario = getScenario(id);
-      expect(scenario.payment).toBe('paid');
-      expect(scenario.action).toBe('none');
-      expect(scenario.invoice?.paid).toBe(true);
-      expect(scenario.invoice?.scope).toBe('full');
-    }
-    expect(getScenario('shipment').step).toBe('shipment');
-    expect(getScenario('shipped').step).toBe('shipped');
+  it('корректно отображает отсутствие счёта и оплаченное состояние', () => {
+    const received = toScenario(
+      buildOrderView({
+        scenarioId: 'received',
+        step: 'received',
+        paymentStatus: 'not_issued',
+        action: 'none',
+        invoice: null,
+      }),
+    );
+    expect(received.invoice).toBeNull();
+
+    const shipment = toScenario(
+      buildOrderView({
+        scenarioId: 'shipment',
+        step: 'shipment',
+        paymentStatus: 'paid',
+        confirmed: true,
+        action: 'none',
+        invoice: { ...buildOrderView().invoice!, paid: true, scope: 'full', includedCount: 10 },
+      }),
+    );
+    expect(shipment.payment).toBe('paid');
+    expect(shipment.invoice?.paid).toBe(true);
+    expect(shipment.action).toBe('none');
   });
 });
 
-describe('Счета и PDF', () => {
-  const invoiceUrls = [
-    getScenario('matching').invoice!.url,
-    getScenario('offer').invoice!.url,
-    getScenario('shipment').invoice!.url,
-  ];
-
-  it('все используемые PDF лежат в public/materials', () => {
-    for (const url of new Set(invoiceUrls)) {
-      const filePath = path.join(publicDir, url);
-      expect(fs.existsSync(filePath), filePath).toBe(true);
-      const bytes = fs.readFileSync(filePath);
-      expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
-      expect(bytes.length).toBeGreaterThan(10_000);
-    }
-  });
-
-  it('приложенный счёт не изменён и остаётся одностраничным', async () => {
-    const original = fs.readFileSync(path.resolve(__dirname, '../invoice-demo.pdf'));
-    const deployed = fs.readFileSync(path.join(publicDir, 'materials/invoice-demo.pdf'));
-    expect(deployed.equals(original)).toBe(true);
-    const pdf = await PDFDocument.load(deployed);
-    expect(pdf.getPageCount()).toBe(1);
-  });
-
-  it('сгенерированные счета на 10 позиций — валидные одностраничные PDF', async () => {
-    for (const name of ['invoice-demo-10.pdf', 'invoice-demo-10-paid.pdf']) {
-      const pdf = await PDFDocument.load(fs.readFileSync(path.join(publicDir, 'materials', name)));
-      expect(pdf.getPageCount()).toBe(1);
-    }
+describe('Ошибки API', () => {
+  it('сопоставляет HTTP-статусы с локализованными сообщениями', () => {
+    expect(apiErrorReason(new ApiError(0, '', ''))).toBe('network');
+    expect(apiErrorReason(new ApiError(404, '', ''))).toBe('notFound');
+    expect(apiErrorReason(new ApiError(403, '', ''))).toBe('access');
+    expect(apiErrorReason(new ApiError(409, '', ''))).toBe('conflict');
+    expect(apiErrorReason(new ApiError(500, '', ''))).toBe('generic');
+    expect(apiErrorReason(new Error('boom'))).toBe('generic');
   });
 });
 
@@ -198,6 +227,11 @@ describe('Форматирование', () => {
     expect(formatMoney(203_800, 'ru').replace(/\u00a0/g, ' ')).toContain('2 038');
     expect(formatMoney(203_800, 'ru')).not.toContain('00');
     expect(formatMoney(203_850, 'ru')).toContain('50');
+  });
+
+  it('форматирует сумму без валюты для ячеек таблицы', () => {
+    expect(formatAmount(203_800, 'ru').replace(/\u00a0/g, ' ')).toBe('2 038');
+    expect(formatAmount(203_850, 'en')).toBe('2,038.50');
   });
 
   it('сжимает диапазоны номеров позиций', () => {

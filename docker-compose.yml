@@ -1,10 +1,55 @@
 services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gector_sale
+      POSTGRES_USER: gector
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gector_demo_password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gector -d gector_sale"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: gector-sale-api:latest
+    restart: unless-stopped
+    environment:
+      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=gector_sale;Username=gector;Password=${POSTGRES_PASSWORD:-gector_demo_password}"
+      Demo__PublicAccess: "${DEMO_PUBLIC_ACCESS:-true}"
+      Staff__Token: "${STAFF_TOKEN:-gector-demo-staff-token}"
+      ASPNETCORE_URLS: "http://+:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
   gector-sale:
     build: .
     image: gector-sale:latest
     container_name: gector-sale
     restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
     ports:
       # По умолчанию слушаем только localhost: снаружи приложение отдаёт
       # reverse proxy с HTTPS. Для прямого доступа задайте APP_BIND=0.0.0.0.
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:80"
+
+volumes:
+  pgdata:

@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Scenario } from '@/domain/types';
 
-const props = defineProps<{ scenario: Scenario }>();
+const props = defineProps<{ scenario: Scenario; busy?: boolean }>();
 const emit = defineEmits<{ confirm: []; pay: [] }>();
 
 const { t } = useI18n();
@@ -12,6 +12,7 @@ const action = computed(() => props.scenario.action);
 const isActionRequired = computed(() => action.value !== 'none');
 
 function onPrimaryClick() {
+  if (props.busy) return;
   if (action.value === 'confirm') emit('confirm');
   if (action.value === 'pay') emit('pay');
 }
@@ -48,9 +49,16 @@ function onPrimaryClick() {
     </div>
 
     <div class="action-panel__controls">
-      <button type="button" class="btn btn--primary" @click="onPrimaryClick">
-        {{ t(`order.action.${action}.button`) }}
-        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+      <button
+        type="button"
+        class="btn btn--primary"
+        :disabled="busy"
+        :aria-busy="busy ? 'true' : undefined"
+        @click="onPrimaryClick"
+      >
+        <span v-if="busy" class="spinner" aria-hidden="true"></span>
+        {{ busy ? t('order.action.processing') : t(`order.action.${action}.button`) }}
+        <svg v-if="!busy" viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
           <path
             d="M4 10h11m0 0-4.2-4.2M15 10l-4.2 4.2"
             stroke="currentColor"

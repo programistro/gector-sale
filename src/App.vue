@@ -4,18 +4,18 @@ import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import AppHeader from '@/components/AppHeader.vue';
 import AppFooter from '@/components/AppFooter.vue';
-import { order } from '@/domain/scenarios';
+import { currentOrderNumber } from '@/state/orderMeta';
 
 const route = useRoute();
 const { t, locale } = useI18n();
 
 function updateDocumentMeta() {
   const key = route.name === 'order' ? 'meta.orderTitle' : 'meta.showcaseTitle';
-  document.title = t(key, { number: order.number });
+  document.title = t(key, { number: currentOrderNumber.value || '…' });
   document.documentElement.lang = locale.value;
 }
 
-watch([() => route.fullPath, locale], updateDocumentMeta, { immediate: true });
+watch([() => route.fullPath, locale, currentOrderNumber], updateDocumentMeta, { immediate: true });
 </script>
 
 <template>
