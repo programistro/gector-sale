@@ -1,0 +1,5 @@
+# Исходные материалы задания храним байт-в-байт, без нормализации переводов строк
+brief.md -text
+order.json -text
+positions.csv -text
+invoice-demo.pdf binary

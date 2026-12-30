@@ -1,0 +1,10 @@
+services:
+  gector-sale:
+    build: .
+    image: gector-sale:latest
+    container_name: gector-sale
+    restart: unless-stopped
+    ports:
+      # По умолчанию слушаем только localhost: снаружи приложение отдаёт
+      # reverse proxy с HTTPS. Для прямого доступа задайте APP_BIND=0.0.0.0.
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:80"

@@ -1,0 +1,54 @@
+:root {
+  /* Палитра: тёплая бумага, глубокий хвойный и янтарный акцент */
+  --bg: #f3f0e9;
+  --bg-deep: #ebe7dd;
+  --surface: #fbfaf6;
+  --surface-strong: #ffffff;
+  --ink: #17211d;
+  --ink-soft: #3c4843;
+  --muted: #66716b;
+  --muted-light: #8b938d;
+  --line: #dfdacd;
+  --line-strong: #c9c2b2;
+
+  --brand: #123f36;
+  --brand-2: #1b5749;
+  --brand-3: #2c6f5f;
+  --brand-soft: #e4eee9;
+  --brand-tint: #f0f6f2;
+  --cream: #f6f2e8;
+
+  --accent: #b9651f;
+  --accent-ink: #8a4a12;
+  --accent-soft: #fbefdf;
+  --accent-line: #ecd2af;
+
+  --ok: #1d6b4f;
+  --ok-soft: #e2f0e9;
+  --ok-line: #c3e0d2;
+
+  --pending-bg: #f8f5ec;
+  --pending-line: #bfb6a2;
+  --pending-ink: #6b5a35;
+
+  --danger: #a13d2b;
+
+  --radius-xl: 26px;
+  --radius-lg: 20px;
+  --radius-md: 14px;
+  --radius-sm: 10px;
+  --radius-pill: 999px;
+
+  --shadow-card: 0 1px 2px rgba(23, 33, 29, 0.04), 0 18px 40px -28px rgba(23, 33, 29, 0.28);
+  --shadow-hero: 0 2px 4px rgba(11, 30, 25, 0.12), 0 30px 60px -34px rgba(11, 30, 25, 0.55);
+  --shadow-btn: 0 10px 24px -14px rgba(18, 63, 54, 0.7);
+
+  --font-sans: 'Manrope Variable', 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  --container: 1160px;
+  --gutter: clamp(16px, 4vw, 32px);
+  --header-h: 76px;
+  --focus-ring: 0 0 0 3px rgba(18, 63, 54, 0.28), 0 0 0 1px var(--brand);
+}
